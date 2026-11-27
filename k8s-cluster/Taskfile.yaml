@@ -113,3 +113,41 @@ tasks:
     desc: What Nebius provides in the cluster (versions, add-ons, storage)
     cmds:
       - scripts/cluster-report.sh
+
+  # Test 1: two GPU nodes, one pod each (see docs/nettest.md). Needs node_count=2.
+  nettest:apply:
+    desc: Create the nettest namespace, headless Service and 2 GPU pods (one per node)
+    cmds:
+      - kubectl apply -f k8s/nettest/
+
+  nettest:wait:
+    desc: Wait until both nettest pods are ready (first start pulls a ~20 GB image)
+    cmds:
+      - kubectl -n nettest rollout status statefulset/nettest --timeout=30m
+
+  nettest:status:
+    desc: Pods (with their node), Service and events of the nettest namespace
+    cmds:
+      - kubectl -n nettest get pods,svc -o wide
+      - kubectl -n nettest get events --sort-by=.lastTimestamp | tail -15
+
+  nettest:setup:
+    desc: Install iperf3, ping and RDMA tools in the pods, copy the NCCL script
+    cmds:
+      - scripts/nettest-setup.sh
+
+  nettest:inventory:
+    desc: Read-only network, RDMA and GPU inventory of both pods
+    cmds:
+      - kubectl -n nettest exec -i nettest-0 -- sh -s < scripts/nettest-inventory.sh
+      - kubectl -n nettest exec -i nettest-1 -- sh -s < scripts/nettest-inventory.sh
+
+  nettest:run:
+    desc: 'Ping, iperf3, RDMA check and NCCL all_reduce (one stage: task nettest:run -- ping|iperf|rdma|nccl)'
+    cmds:
+      - scripts/nettest-run.sh {{.CLI_ARGS}}
+
+  nettest:delete:
+    desc: Delete the nettest pods and namespace (the nodes stay, only task tf:destroy deletes them)
+    cmds:
+      - kubectl delete -f k8s/nettest/ --ignore-not-found
