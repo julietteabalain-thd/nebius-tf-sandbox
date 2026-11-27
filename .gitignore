@@ -5,3 +5,4 @@
 *.tfvars
 crash.log
 *.pem
+k8s-cluster/results/
