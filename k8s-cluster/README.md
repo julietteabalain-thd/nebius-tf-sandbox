@@ -4,6 +4,7 @@ Second way to consume Nebius GPUs: instead of administering a virtual machine (`
 
 This blueprint is a functional test, not a benchmark. The goal is to learn what Nebius provides and what stays with the customer.
 
+Network and NCCL tests between two GPU nodes (`task nettest:*`, manifests in `k8s/nettest/`): see `docs/nettest.md`.
 
 ## What is created
 
