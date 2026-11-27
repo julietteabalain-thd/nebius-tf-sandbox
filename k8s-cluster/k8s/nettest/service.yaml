@@ -1,0 +1,15 @@
+# Headless Service (clusterIP: None): no virtual IP, DNS returns the pod IPs directly.
+# It gives each StatefulSet pod a stable name: nettest-0.nettest and nettest-1.nettest.
+# torchrun uses nettest-0.nettest as rendezvous address.
+apiVersion: v1
+kind: Service
+metadata:
+  name: nettest
+  namespace: nettest
+spec:
+  clusterIP: None
+  selector:
+    app: nettest
+  ports:
+    - name: rendezvous
+      port: 29500
