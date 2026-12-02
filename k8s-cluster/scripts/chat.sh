@@ -1,13 +1,14 @@
 #!/usr/bin/env bash
 # One chat completion against vLLM in the cluster, through kubectl port-forward.
-# Usage: scripts/chat.sh "prompt"      (env: LOCAL_PORT, MAX_TOKENS, VLLM_MODEL)
+# Usage: scripts/chat.sh "prompt"      (env: LOCAL_PORT, MAX_TOKENS, VLLM_MODEL, VLLM_NS, VLLM_SVC)
+# VLLM_NS=vllm-dist VLLM_SVC=vllm-dist targets the distributed deployment.
 set -euo pipefail
 
 PROMPT="${1:-Say hello in one sentence.}"
 LOCAL_PORT="${LOCAL_PORT:-18000}"
 URL="http://localhost:${LOCAL_PORT}/v1"
 
-kubectl -n vllm port-forward svc/vllm "${LOCAL_PORT}:8000" >/dev/null &
+kubectl -n "${VLLM_NS:-vllm}" port-forward "svc/${VLLM_SVC:-vllm}" "${LOCAL_PORT}:8000" >/dev/null &
 PF_PID=$!
 trap 'kill $PF_PID 2>/dev/null || true' EXIT
 
