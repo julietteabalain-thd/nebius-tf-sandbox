@@ -4,7 +4,11 @@ Second way to consume Nebius GPUs: instead of administering a virtual machine (`
 
 This blueprint is a functional test, not a benchmark. The goal is to learn what Nebius provides and what stays with the customer.
 
-Network and NCCL tests between two GPU nodes (`task nettest:*`, manifests in `k8s/nettest/`): see `docs/nettest.md`.
+Two-node tests (network and one model split over two GPU nodes, TCP vs RoCE vs InfiniBand, tensor and pipeline parallelism):
+- Overview, variables, order of execution, cleanup, results: `docs/tests.md`.
+- Network, RDMA and NCCL between the nodes: `task nettest:*`, `task nettest-hostnet:*`, `task nettest-ib:*`, `task nettest-ib-hostnet:*`.
+- One model split over the two nodes with vLLM and Ray: `MODE=tcp|roce|ib|ib-8gpu TP=2 PP=1 task vllm-dist:apply`.
+- The InfiniBand series needs other nodes (8 GPUs + a GPU cluster): `tf/cluster/tfvars/*.tfvars.example`, variable `infiniband_fabric`.
 
 ## What is created
 
@@ -24,7 +28,6 @@ Differences from the VM blueprint:
 - Terraform >= 1.5, [Task](https://taskfile.dev), `kubectl`, `jq`.
 - The `nebius` CLI, only for `kubectl` access (Terraform does not need it): `brew install --cask nebius` or `curl -sSL https://artifacts.nebius.cloud/cli/install.sh | bash`. Use a **service account profile**, with the same `NEBIUS_SA_*` as Terraform (no browser login): `task nebius:profile`. The task reads the `.env` and never prints the private key.
 - The `.env` of the repository root (project, subnet, service account), same as the VM blueprint.
-- **GPU quota**: "Total NVIDIA B300 GPUs for regular VMs without reservations" is 0 by default in `uk-south1`. Check it in the console (Administration > Limits > Quotas) or with `nebius quotas quota-allowance list --parent-id <id>`, and request an increase. Also check the "Preemptible VMs" quota (spot). Which quota counts for spot B300 is not confirmed.
 - The subnet must be in the region of the project. Region of this test: **`uk-south1`** (the project of the VM). The `region` variable only checks it against the project: the plan fails on mismatch.
 
 ## Deploy
@@ -68,6 +71,16 @@ task tf:destroy          # deletes the node group and the cluster
 
 Delete the workload first: the load balancer and the PVC disk are created by Kubernetes, outside Terraform. Terraform does not delete them. Check the console for orphan disks and load balancers afterwards.
 
+
+### Useful inspection points
+
+- `task k8s:status` — pods, PVC, services and the last 15 cluster events (needs `task kubeconfig` to have succeeded first, which itself needs the node group to be `RUNNING`).
+- `task k8s:logs` — follow the vLLM pod logs (once the pod exists; useless while the node group itself is still being created).
+- `kubectl -n vllm describe pod -l app=vllm` — if the pod is `Pending`/`CrashLoopBackOff` once nodes exist: scheduling failures (no GPU node ready yet), image pull errors, or PVC binding issues show up here.
+- `kubectl get nodes -o wide` — confirms the GPU node actually joined the cluster and is `Ready` (driver preset bake can delay readiness even after the node group API reports `RUNNING`).
+- `task cluster:report` — what Nebius preinstalled (CNI, CSI, storage classes); useful if a pod fails due to a missing storage class or add-on rather than a node problem.
+- `nebius compute instance list --parent-id <project-id>` — raw VM-level state behind the node group, if the node group events aren't specific enough.
+
 ## Who operates what
 
 | Layer | Nebius | Customer |
@@ -81,7 +94,6 @@ Delete the workload first: the load balancer and the PVC disk are created by Kub
 | Load balancer | Creates it from a Service. `nebius.com/load-balancer-type: internal` makes it private. | Chooses internal or public. Default without annotation is public. |
 | Kubernetes API access | Public endpoint with `allowed_cidrs`, or private endpoint. | Restricts it. See the production note. |
 | Workload (vLLM image, model, args, probes, resources) | Nothing. | Everything. |
-| Observability, logs, alerts | To check. | Cluster and workload monitoring. |
 | Security of the workload (RBAC, network policies, secrets, images) | Platform and IAM. | RBAC, network policies, secrets, image provenance. |
 | IAM, quotas, billing | Provides them. | Configures them. |
 

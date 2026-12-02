@@ -114,7 +114,7 @@ tasks:
     cmds:
       - scripts/cluster-report.sh
 
-  # Network test: two GPU nodes, one pod each (see docs/nettest.md). Needs node_count=2.
+  # Network test: two GPU nodes, one pod each (see docs/tests.md). Needs node_count=2.
   nettest:apply:
     desc: Create the nettest namespace, headless Service and 2 GPU pods (one per node)
     cmds:
@@ -152,7 +152,7 @@ tasks:
     cmds:
       - kubectl delete -f k8s/nettest/ --ignore-not-found
 
-  # Network test, hostNetwork variant: the same pods in the node network, where RDMA works (docs/nettest.md 4.6).
+  # Network test, hostNetwork variant: the same pods in the node network, where RDMA works (see docs/tests.md).
   # Delete the nettest pods first (one GPU per node).
   nettest-hostnet:apply:
     desc: Create the hostNetwork variant of the 2 GPU pods (namespace nettest-hostnet)
@@ -189,7 +189,7 @@ tasks:
     cmds:
       - kubectl delete -f k8s/nettest-hostnet/ --ignore-not-found
 
-  # Network test, InfiniBand (series C): 8-GPU nodes in a GPU cluster, 1 GPU used per pod. See docs/README.md.
+  # Network test, InfiniBand (series C): 8-GPU nodes in a GPU cluster, 1 GPU used per pod. See docs/tests.md.
   # Delete the other bench namespaces first (one GPU per pod, never shared).
   nettest-ib:apply:
     desc: Create the InfiniBand bench (pod network, privileged) (namespace nettest-ib)
@@ -264,7 +264,7 @@ tasks:
 
   # Distributed inference: one model split over two nodes with Ray. Network mode and parallelism come from variables:
   #   MODE=tcp|roce|ib|ib-hostnet|ib-8gpu  TP=2  PP=1   e.g.  MODE=roce TP=1 PP=2 task vllm-dist:apply
-  # See docs/README.md and docs/vllm-distributed.md.
+  # See docs/tests.md.
   vllm-dist:apply:
     desc: 'Deploy vLLM distributed on 2 nodes (2 pods, 2 disks). Variables: MODE (default tcp), TP, PP, MODEL'
     cmds:
