@@ -1,0 +1,23 @@
+# Series B: RDMA over Ethernet (RoCE). hostNetwork is required: from a pod behind the CNI,
+# ibv_modify_qp fails with ENODEV (docs/nettest.md). Same settings as the run of 30/11/2026.
+resources:
+  - ../../base
+patches:
+  - target:
+      kind: StatefulSet
+      name: vllm-dist
+    patch: |-
+      apiVersion: apps/v1
+      kind: StatefulSet
+      metadata:
+        name: vllm-dist
+      spec:
+        template:
+          spec:
+            hostNetwork: true
+            dnsPolicy: ClusterFirstWithHostNet
+            containers:
+              - name: vllm
+                env:
+                  - name: NCCL_NET
+                    value: IB

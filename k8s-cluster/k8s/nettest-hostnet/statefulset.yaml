@@ -1,0 +1,52 @@
+# Throwaway variant of k8s/nettest/statefulset.yaml with hostNetwork: true.
+# Hypothesis to test: the RoCE VF (mlx5_0) has GIDs built from the NODE IPs (10.64.0.x), not the pod IPs,
+# so ibv_modify_qp fails (INIT -> RTR, ENODEV) from a pod behind the CNI. In the node network namespace
+# the GID, the route and the device should be consistent.
+# Trade-off: the pod bypasses the CNI isolation (network policies) and uses node ports directly.
+# Test use only. Delete the k8s/nettest pods first: each node has one GPU and it cannot be shared.
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: nettest
+  namespace: nettest-hostnet
+spec:
+  serviceName: nettest
+  replicas: 2
+  podManagementPolicy: Parallel
+  selector:
+    matchLabels:
+      app: nettest
+  template:
+    metadata:
+      labels:
+        app: nettest
+    spec:
+      hostNetwork: true
+      # Keeps cluster DNS working for a hostNetwork pod.
+      dnsPolicy: ClusterFirstWithHostNet
+      enableServiceLinks: false
+      affinity:
+        podAntiAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            - labelSelector:
+                matchLabels:
+                  app: nettest
+              topologyKey: kubernetes.io/hostname
+      containers:
+        - name: nettest
+          image: nvcr.io/nvidia/pytorch:25.11-py3
+          command: ["sleep", "infinity"]
+          securityContext:
+            capabilities:
+              add: ["IPC_LOCK"]
+          resources:
+            limits:
+              nvidia.com/gpu: 1
+          volumeMounts:
+            - name: shm
+              mountPath: /dev/shm
+      volumes:
+        - name: shm
+          emptyDir:
+            medium: Memory
+            sizeLimit: 16Gi

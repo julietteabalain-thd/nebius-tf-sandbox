@@ -1,0 +1,137 @@
+# One model split over two nodes (one pod per node), Ray as executor.
+# Pod 0 = Ray head + vLLM API server. Pod 1 = Ray worker.
+# Parallelism comes from env vars: TP (tensor) and PP (pipeline). Ray waits for TP x PP GPUs.
+# This base is the TCP mode: pod network (CNI), NCCL_NET=Socket. The other modes are Kustomize overlays
+# (overlays/roce, overlays/ib, overlays/ib-8gpu). Render and apply with scripts/vllm-dist-apply.sh.
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: vllm-dist
+  namespace: vllm-dist
+spec:
+  serviceName: vllm-ray
+  replicas: 2
+  podManagementPolicy: Parallel
+  selector:
+    matchLabels:
+      app: vllm-dist
+  template:
+    metadata:
+      labels:
+        app: vllm-dist
+    spec:
+      enableServiceLinks: false
+      # One pod per node: the model must be split across the network.
+      affinity:
+        podAntiAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            - labelSelector:
+                matchLabels:
+                  app: vllm-dist
+              topologyKey: kubernetes.io/hostname
+      containers:
+        - name: vllm
+          image: vllm/vllm-openai:v0.34.0
+          command: ["/bin/bash", "-c"]
+          args:
+            - |
+              set -eu
+              export VLLM_HOST_IP="$POD_IP"
+              # Ray is an optional dependency of vLLM: install it only if the image does not ship it.
+              python3 -c "import ray" 2>/dev/null || pip install -q ray
+              if [ "${POD_NAME##*-}" = "0" ]; then
+                ray start --head --node-ip-address="$POD_IP" --port=6379 --include-dashboard=false
+                # Wait until the worker has joined: TP x PP GPUs visible in the Ray cluster.
+                WORLD=$((TP * PP))
+                until python3 -c "import ray,sys; ray.init(address='auto', logging_level='ERROR'); sys.exit(0 if ray.cluster_resources().get('GPU', 0) >= $WORLD else 1)" 2>/dev/null; do
+                  echo "waiting for the Ray worker (need $WORLD GPUs)..."; sleep 5
+                done
+                exec vllm serve "$MODEL" \
+                  --host 0.0.0.0 --port 8000 --max-model-len "$MAX_MODEL_LEN" \
+                  --tensor-parallel-size "$TP" \
+                  --pipeline-parallel-size "$PP" \
+                  --distributed-executor-backend ray
+              else
+                until HEAD_IP=$(getent hosts vllm-dist-0.vllm-ray | awk '{print $1}') && [ -n "$HEAD_IP" ]; do
+                  echo "waiting for DNS of the Ray head..."; sleep 3
+                done
+                exec ray start --address="$HEAD_IP:6379" --node-ip-address="$POD_IP" --block
+              fi
+          env:
+            - name: POD_IP
+              valueFrom:
+                fieldRef:
+                  fieldPath: status.podIP
+            # Not $HOSTNAME: with hostNetwork the hostname is the node name, not the pod name.
+            - name: POD_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.name
+            - name: MODEL
+              value: Qwen/Qwen2.5-7B-Instruct
+            - name: HF_HOME
+              value: /models/hf
+            # Parallelism. Overridden by scripts/vllm-dist-apply.sh (TP, PP, MODEL, MAX_MODEL_LEN).
+            - name: TP
+              value: "2"
+            - name: PP
+              value: "1"
+            - name: MAX_MODEL_LEN
+              value: "8192"
+            # NCCL transport. Socket = TCP. The overlays set IB (RoCE or InfiniBand).
+            - name: NCCL_NET
+              value: Socket
+            - name: NCCL_SOCKET_IFNAME
+              value: eth0
+            - name: GLOO_SOCKET_IFNAME
+              value: eth0
+            - name: NCCL_DEBUG
+              value: INFO
+            - name: NCCL_DEBUG_SUBSYS
+              value: INIT,NET
+          ports:
+            - name: http
+              containerPort: 8000
+          securityContext:
+            capabilities:
+              add: ["IPC_LOCK"]
+          resources:
+            limits:
+              nvidia.com/gpu: 1
+          volumeMounts:
+            - name: models
+              mountPath: /models
+            - name: shm
+              mountPath: /dev/shm
+          # Head: ready when the API answers. Worker: ready when its Ray node is up.
+          startupProbe:
+            exec:
+              command:
+                - /bin/bash
+                - -c
+                - 'if [ "${POD_NAME##*-}" = 0 ]; then python3 -c "import urllib.request; urllib.request.urlopen(\"http://localhost:8000/health\")"; else ray status >/dev/null 2>&1; fi'
+            periodSeconds: 10
+            failureThreshold: 180
+          readinessProbe:
+            exec:
+              command:
+                - /bin/bash
+                - -c
+                - 'if [ "${POD_NAME##*-}" = 0 ]; then python3 -c "import urllib.request; urllib.request.urlopen(\"http://localhost:8000/health\")"; else ray status >/dev/null 2>&1; fi'
+            periodSeconds: 10
+      volumes:
+        - name: shm
+          emptyDir:
+            medium: Memory
+            sizeLimit: 16Gi
+  # One disk per pod: a ReadWriteOnce disk cannot be mounted on two nodes.
+  # Each pod downloads the weights it needs (about 15 GB each).
+  volumeClaimTemplates:
+    - metadata:
+        name: models
+      spec:
+        accessModes: [ReadWriteOnce]
+        storageClassName: compute-csi-default-sc
+        resources:
+          requests:
+            storage: 100Gi

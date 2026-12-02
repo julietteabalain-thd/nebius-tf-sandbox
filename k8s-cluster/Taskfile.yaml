@@ -113,3 +113,221 @@ tasks:
     desc: What Nebius provides in the cluster (versions, add-ons, storage)
     cmds:
       - scripts/cluster-report.sh
+
+  # Network test: two GPU nodes, one pod each (see docs/tests.md). Needs node_count=2.
+  nettest:apply:
+    desc: Create the nettest namespace, headless Service and 2 GPU pods (one per node)
+    cmds:
+      - kubectl apply -f k8s/nettest/
+
+  nettest:wait:
+    desc: Wait until both nettest pods are ready (first start pulls a ~20 GB image)
+    cmds:
+      - kubectl -n nettest rollout status statefulset/nettest --timeout=30m
+
+  nettest:status:
+    desc: Pods (with their node), Service and events of the nettest namespace
+    cmds:
+      - kubectl -n nettest get pods,svc -o wide
+      - kubectl -n nettest get events --sort-by=.lastTimestamp | tail -15
+
+  nettest:setup:
+    desc: Install iperf3, ping and RDMA tools in the pods, copy the NCCL script
+    cmds:
+      - scripts/nettest-setup.sh
+
+  nettest:inventory:
+    desc: Read-only network, RDMA and GPU inventory of both pods
+    cmds:
+      - kubectl -n nettest exec -i nettest-0 -- sh -s < scripts/nettest-inventory.sh
+      - kubectl -n nettest exec -i nettest-1 -- sh -s < scripts/nettest-inventory.sh
+
+  nettest:run:
+    desc: 'Ping, iperf3, RDMA check and NCCL all_reduce (one stage: task nettest:run -- ping|iperf|rdma|nccl)'
+    cmds:
+      - scripts/nettest-run.sh {{.CLI_ARGS}}
+
+  nettest:delete:
+    desc: Delete the nettest pods and namespace (the nodes stay, only task tf:destroy deletes them)
+    cmds:
+      - kubectl delete -f k8s/nettest/ --ignore-not-found
+
+  # Network test, hostNetwork variant: the same pods in the node network, where RDMA works (see docs/tests.md).
+  # Delete the nettest pods first (one GPU per node).
+  nettest-hostnet:apply:
+    desc: Create the hostNetwork variant of the 2 GPU pods (namespace nettest-hostnet)
+    cmds:
+      - kubectl apply -f k8s/nettest-hostnet/
+
+  nettest-hostnet:wait:
+    desc: Wait until both hostNetwork pods are ready
+    cmds:
+      - kubectl -n nettest-hostnet rollout status statefulset/nettest --timeout=30m
+
+  nettest-hostnet:setup:
+    desc: Install the network and RDMA tools in the hostNetwork pods, copy the NCCL script
+    env:
+      NS: nettest-hostnet
+    cmds:
+      - scripts/nettest-setup.sh
+
+  nettest-hostnet:inventory:
+    desc: Read-only network, RDMA and GPU inventory of the hostNetwork pods
+    cmds:
+      - kubectl -n nettest-hostnet exec -i nettest-0 -- sh -s < scripts/nettest-inventory.sh
+      - kubectl -n nettest-hostnet exec -i nettest-1 -- sh -s < scripts/nettest-inventory.sh
+
+  nettest-hostnet:run:
+    desc: 'Same stages as nettest:run on the hostNetwork pods (task nettest-hostnet:run -- ping|iperf|rdma|nccl)'
+    env:
+      NS: nettest-hostnet
+    cmds:
+      - scripts/nettest-run.sh {{.CLI_ARGS}}
+
+  nettest-hostnet:delete:
+    desc: Delete the hostNetwork pods and namespace (the nodes stay)
+    cmds:
+      - kubectl delete -f k8s/nettest-hostnet/ --ignore-not-found
+
+  # Network test, InfiniBand (series C): 8-GPU nodes in a GPU cluster, 1 GPU used per pod. See docs/tests.md.
+  # Delete the other bench namespaces first (one GPU per pod, never shared).
+  nettest-ib:apply:
+    desc: Create the InfiniBand bench (pod network, privileged) (namespace nettest-ib)
+    cmds:
+      - kubectl apply -f k8s/nettest-ib/
+
+  nettest-ib:wait:
+    desc: Wait until both nettest-ib pods are ready
+    cmds:
+      - kubectl -n nettest-ib rollout status statefulset/nettest --timeout=30m
+
+  nettest-ib:setup:
+    desc: Install the network and RDMA tools in the nettest-ib pods, copy the NCCL script
+    env:
+      NS: nettest-ib
+    cmds:
+      - scripts/nettest-setup.sh
+
+  nettest-ib:inventory:
+    desc: Read-only inventory of the nettest-ib pods (InfiniBand devices and GPUs visible?)
+    cmds:
+      - kubectl -n nettest-ib exec -i nettest-0 -- sh -s < scripts/nettest-inventory.sh
+      - kubectl -n nettest-ib exec -i nettest-1 -- sh -s < scripts/nettest-inventory.sh
+
+  nettest-ib:run:
+    desc: 'Stages ping|iperf|rdma|nccl|sendrecv|tuned, e.g. task nettest-ib:run -- nccl (NCCL_EXTRA_ENV="NCCL_IB_HCA=mlx5" adds NCCL variables)'
+    env:
+      NS: nettest-ib
+    cmds:
+      - scripts/nettest-run.sh {{.CLI_ARGS}}
+
+  nettest-ib:delete:
+    desc: Delete the nettest-ib pods and namespace (the nodes stay)
+    cmds:
+      - kubectl delete -f k8s/nettest-ib/ --ignore-not-found
+
+  # Same bench in hostNetwork, to compare InfiniBand with RoCE (nettest-hostnet) in the same network mode.
+  nettest-ib-hostnet:apply:
+    desc: Create the InfiniBand bench in hostNetwork (namespace nettest-ib-hostnet)
+    cmds:
+      - kubectl apply -f k8s/nettest-ib-hostnet/
+
+  nettest-ib-hostnet:wait:
+    desc: Wait until both nettest-ib-hostnet pods are ready
+    cmds:
+      - kubectl -n nettest-ib-hostnet rollout status statefulset/nettest --timeout=30m
+
+  nettest-ib-hostnet:setup:
+    desc: Install the network and RDMA tools in the nettest-ib-hostnet pods, copy the NCCL script
+    env:
+      NS: nettest-ib-hostnet
+    cmds:
+      - scripts/nettest-setup.sh
+
+  nettest-ib-hostnet:inventory:
+    desc: Read-only inventory of the nettest-ib-hostnet pods (InfiniBand devices and GPUs visible?)
+    cmds:
+      - kubectl -n nettest-ib-hostnet exec -i nettest-0 -- sh -s < scripts/nettest-inventory.sh
+      - kubectl -n nettest-ib-hostnet exec -i nettest-1 -- sh -s < scripts/nettest-inventory.sh
+
+  nettest-ib-hostnet:run:
+    desc: 'Same stages as nettest-ib:run (task nettest-ib-hostnet:run -- rdma|nccl|sendrecv|tuned)'
+    env:
+      NS: nettest-ib-hostnet
+    cmds:
+      - scripts/nettest-run.sh {{.CLI_ARGS}}
+
+  nettest-ib-hostnet:delete:
+    desc: Delete the nettest-ib-hostnet pods and namespace (the nodes stay)
+    cmds:
+      - kubectl delete -f k8s/nettest-ib-hostnet/ --ignore-not-found
+
+  # Distributed inference: one model split over two nodes with Ray. Network mode and parallelism come from variables:
+  #   MODE=tcp|roce|ib|ib-hostnet|ib-8gpu  TP=2  PP=1   e.g.  MODE=roce TP=1 PP=2 task vllm-dist:apply
+  # See docs/tests.md.
+  vllm-dist:apply:
+    desc: 'Deploy vLLM distributed on 2 nodes (2 pods, 2 disks). Variables: MODE (default tcp), TP, PP, MODEL'
+    cmds:
+      - scripts/vllm-dist-apply.sh
+
+  vllm-dist:render:
+    desc: Render the manifest of MODE/TP/PP into results/ without applying it (no cluster needed)
+    env:
+      DRY_RUN: "1"
+    cmds:
+      - scripts/vllm-dist-apply.sh
+
+  vllm-dist:wait:
+    desc: Wait until both pods are ready (first start downloads the weights twice, up to 30 min)
+    cmds:
+      - kubectl -n vllm-dist rollout status statefulset/vllm-dist --timeout=30m
+
+  vllm-dist:status:
+    desc: Pods, disks, services and events of the vllm-dist namespace
+    cmds:
+      - kubectl -n vllm-dist get pods,pvc,svc -o wide
+      - kubectl -n vllm-dist get events --sort-by=.lastTimestamp | tail -15
+
+  vllm-dist:logs:
+    desc: Follow the logs of the Ray head and API (pod 0). Worker logs - task vllm-dist:logs-worker
+    cmds:
+      - kubectl -n vllm-dist logs -f vllm-dist-0
+
+  vllm-dist:logs-worker:
+    desc: Logs of the Ray worker (pod 1)
+    cmds:
+      - kubectl -n vllm-dist logs -f vllm-dist-1
+
+  vllm-dist:chat:
+    desc: 'One chat completion on the distributed deployment (task vllm-dist:chat -- "prompt")'
+    env:
+      VLLM_NS: vllm-dist
+      VLLM_SVC: vllm-dist
+    cmds:
+      - scripts/chat.sh {{.CLI_ARGS | shellQuote}}
+
+  vllm-dist:verify:
+    desc: Read-only proof of the split (Ray, GPUs, weights per GPU, NCCL transport, traffic). Sends one request
+    cmds:
+      - scripts/vllm-dist-verify.sh
+
+  vllm-dist:bench:
+    desc: Tokens/s of the distributed deployment (vllm bench serve in the head pod), saved with its configuration in results/
+    env:
+      VLLM_NS: vllm-dist
+    cmds:
+      - scripts/vllm-bench.sh
+
+  bench:
+    desc: Tokens/s of the single-GPU baseline in the vllm namespace (same bench parameters as vllm-dist:bench)
+    env:
+      VLLM_NS: vllm
+      TARGET: deploy/vllm
+      OWNER: deploy/vllm
+    cmds:
+      - scripts/vllm-bench.sh
+
+  vllm-dist:delete:
+    desc: Delete the distributed deployment. Deleting the namespace deletes the 2 weights disks
+    cmds:
+      - kubectl delete -k k8s/vllm-distributed/base --ignore-not-found

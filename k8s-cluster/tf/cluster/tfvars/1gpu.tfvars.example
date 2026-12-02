@@ -1,0 +1,7 @@
+# Series A and B: 2 nodes with 1 GPU each, no GPU cluster (TCP and RoCE).
+# cp tfvars/1gpu.tfvars.example tfvars/1gpu.tfvars   (*.tfvars is gitignored)
+# task tf:apply -- -var-file=tfvars/1gpu.tfvars
+preset            = "1gpu-24vcpu-346gb"
+node_count        = 2
+preemptible       = true
+infiniband_fabric = null
