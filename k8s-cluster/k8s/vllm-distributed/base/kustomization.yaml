@@ -1,0 +1,7 @@
+# Base: pod network (CNI), NCCL on TCP (NCCL_NET=Socket), TP=2, PP=1, 1 GPU per pod.
+# Do not apply it directly: use scripts/vllm-dist-apply.sh (MODE=tcp|roce|ib|ib-8gpu, TP, PP).
+resources:
+  - namespace.yaml
+  - service-api.yaml
+  - service-headless.yaml
+  - statefulset.yaml

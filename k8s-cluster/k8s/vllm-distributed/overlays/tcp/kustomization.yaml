@@ -1,0 +1,3 @@
+# Series A: TCP. Pod network (CNI), NCCL_NET=Socket. This is the base unchanged.
+resources:
+  - ../../base

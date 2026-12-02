@@ -1,0 +1,16 @@
+# Gives each pod a stable DNS name: vllm-dist-0.vllm-ray (Ray head) and vllm-dist-1.vllm-ray (Ray worker).
+# publishNotReadyAddresses: the head is not "ready" until vLLM has finished loading, but the worker
+# must find it earlier to join the Ray cluster. Without it, the worker never resolves the head.
+apiVersion: v1
+kind: Service
+metadata:
+  name: vllm-ray
+  namespace: vllm-dist
+spec:
+  clusterIP: None
+  publishNotReadyAddresses: true
+  selector:
+    app: vllm-dist
+  ports:
+    - name: ray
+      port: 6379
