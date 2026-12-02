@@ -1,0 +1,13 @@
+# Same headless Service as k8s/nettest/service.yaml, in the hostNetwork namespace.
+apiVersion: v1
+kind: Service
+metadata:
+  name: nettest
+  namespace: nettest-hostnet
+spec:
+  clusterIP: None
+  selector:
+    app: nettest
+  ports:
+    - name: rendezvous
+      port: 29500
